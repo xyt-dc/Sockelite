@@ -1,0 +1,27 @@
+{
+    // 工作区级覆盖：本机 settings.json 里 C_Cpp.intelliSenseEngine 被设成了 "disabled"，
+    // 导致 cpptools 语言服务不注册（日志：已禁用 intelliSenseEngine），跳转/补全全部失效。
+    // 该设置 scope 是 resource，工作区可以覆盖，所以在远程这里强开。
+    "C_Cpp.intelliSenseEngine": "default",
+
+    // compile_commands.json 在 build/ 下，不是工作区根目录
+    "C_Cpp.default.compileCommands": "${workspaceFolder}/build/compile_commands.json",
+
+    // 兜底：万一 compile_commands.json 没生成，也能解析头文件
+    "C_Cpp.default.includePath": [
+        "${workspaceFolder}/src",
+        "${workspaceFolder}/lib"
+    ],
+    "C_Cpp.default.compilerPath": "/usr/bin/g++",
+    "C_Cpp.default.cppStandard": "gnu++20",
+    "C_Cpp.default.intelliSenseMode": "linux-gcc-x64",
+
+    "C_Cpp.errorSquiggles": "enabled",
+    "C_Cpp.autocomplete": "default",
+    "C_Cpp.intelliSenseCacheSize": 1024,
+
+    "files.associations": {
+        "*.hpp": "cpp",
+        "*.h": "cpp"
+    }
+}
