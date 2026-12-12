@@ -4,6 +4,8 @@
 
 单进程稳定持有 **10 万并发连接**，纯解析路径 **5.0 万 QPS**（P50 0.80ms，与同机 nginx 静态服务相差 10%）。核心代码 7,888 行。
 
+**想直接跑起来看效果** → [二、部署](#二部署) → [三、个人信息收集页面](#三个人信息收集页面可运行的-demo)。那是一个完整闭环：浏览器表单 → HTTP/1.1 → 协议插件 → 业务线程 → PostgreSQL → 列表回显。
+
 > 前身 [socket_server](https://github.com/xyt-dc/socket_server) 完成了五种并发模型的量化对比与 TLV 协议回归网。本项目保留其主从 Reactor 骨架，重做为「协议插件 + 真实业务」方向，新增 HTTP/WebSocket 与 C100k 验证。
 
 ---
@@ -163,12 +165,10 @@ export PG_CONNINFO="host=127.0.0.1 port=5432 dbname=socketlite user=socketlite p
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/` | 首页 |
+| GET | `/` | 首页（服务端直接返回一段 HTML） |
 | GET | `/api/x` | 连通性探测，不碰数据库 |
 | POST | `/api/person` | 新建记录，支持 form 与 JSON |
 | GET | `/api/person/list` | 最新 50 条 |
-
-前端表单页面在 `web/person.html`，直接双击打开或部署到静态目录均可（默认指向 `http://127.0.0.1:6003`）。
 
 ```sh
 curl -X POST http://127.0.0.1:6003/api/person \
@@ -176,12 +176,117 @@ curl -X POST http://127.0.0.1:6003/api/person \
      -d '{"name":"张三","class_name":"一班","gender":"male","age":20}'
 # {"ok":true,"id":1}
 
+curl -X POST http://127.0.0.1:6003/api/person \
+     -d 'name=李四&class_name=二班&gender=female&age=21'
+# {"ok":true,"id":2}
+
 curl http://127.0.0.1:6003/api/person/list
 ```
 
 ---
 
-## 三、架构图
+## 三、个人信息收集页面（可运行的 demo）
+
+`web/person.html` 是本项目唯一的完整业务闭环：**表单 → HTTP → C++ 业务层 → PostgreSQL → 列表回显**。它存在的意义是把前面几层真正串起来跑一遍 —— 协议解析对不对、JSON 转义有没有漏、SQL 参数绑定是不是实打实的、`created_at` 有没有真的由 DB 生成，这些只有真接一个页面才看得出来。
+
+### 三个字段和一个页面做了什么
+
+表单字段与后端 `CHECK` 约束严格对齐（两边都校验：前端给友好提示，DB 做最后一道防线）：
+
+| 字段 | 约束 | 说明 |
+|---|---|---|
+| `name` | 1–64 字符 | 姓名 |
+| `class_name` | 1–64 字符 | 班级 |
+| `gender` | `male` / `female` / `other` | 单选 |
+| `age` | 1–150 整数 | 年龄 |
+| `created_at` | — | **由 DB 生成，不接受客户端传入**（防伪造 / 防时钟不一致） |
+
+页面功能：提交表单、实时错误提示、刷新列表（最新 50 条）、行入场动画。
+
+### 提交格式可切换
+
+页面顶部脚本里有一行开关：
+
+```js
+const SEND_MODE = 'form';   // 'form' 或 'json'
+```
+
+- `'form'` → `Content-Type: application/x-www-form-urlencoded`，body 为 `name=张三&age=20`
+- `'json'` → `Content-Type: application/json`，body 为 JSON 对象
+
+两种后端都支持（`parse_person` 按 `Content-Type` 分派）。可以在浏览器里改这一行、刷新，观察 Network 面板里请求体的差异 —— 这是理解「同一份业务语义、两种编码方式」最直接的实验。
+
+### 怎么打开这个页面
+
+页面里的 `API_BASE` 会自动判断部署方式：
+
+```js
+const API_BASE = location.protocol === 'file:' ? 'http://127.0.0.1:6003' : '';
+```
+
+**推荐：同源部署（零 CORS）。** 让页面和 API 由同一个源提供，此时 `API_BASE` 为空，请求走相对路径。
+
+启动后端：
+
+```sh
+./build/socketlite 6003 --proto=http --workers=4
+```
+
+放到静态目录，用 nginx 提供页面（本仓库的 `web/` 里只有页面本身，nginx 配置不在版本库内）：
+
+```sh
+sudo mkdir -p /srv/socketlite/static
+sudo cp web/person.html /srv/socketlite/static/informations.html
+sudo chown www-data:www-data /srv/socketlite/static/informations.html
+```
+
+nginx 侧用 `alias` + `default_type` 暴露一个无后缀 URL（完整配置示例见下）：
+
+```nginx
+location = /informations {
+    alias /srv/socketlite/static/informations.html;
+    default_type "text/html";   # URI 无扩展名，不写这行浏览器会当文件下载
+    charset utf-8;
+    expires -1;
+}
+location /api/ {
+    proxy_pass http://socketlite_backend;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";   # 复用上游 keepalive，见下节
+}
+```
+
+然后访问 `http://<你的IP>/informations` 即可。页面与 `/api/` 同源，**不需要任何跨域头**。
+
+> **不要用 `file://` 双击打开。** 虽然代码里有 `file:` 分支会退回 `http://127.0.0.1:6003`，但那是**跨域请求**，而后端**不发送任何 `Access-Control-Allow-Origin` 头**，浏览器的预检和实际请求都会被拦下，提交必然失败。这个分支只是留了个位置，没有真正可用性。
+
+**只在本机试又不想装 nginx？** 把页面内容直接塞进服务端返回即可：`src/main.cpp` 里 `GET /` 目前返回一小段硬编码 HTML，把 `web/person.html` 的内容替换进去，再访问 `http://127.0.0.1:6003/` 就是同源的了。适合调试，不适合生产（每次改页面都要重新编译）。
+
+### 页面对应的数据库
+
+页面用到的表就是上面 `web/schema.sql` 建的那张。跑通的最小验证：
+
+```sh
+# 1. 后端起来
+./build/socketlite 6003 --proto=http
+
+# 2. 造一条数据
+curl -X POST http://127.0.0.1:6003/api/person \
+     -d 'name=张三&class_name=计科2301&gender=male&age=20'
+
+# 3. 确认落库（不是只回了 200，是真的进了 PG）
+PGPASSWORD=socketlite psql -h 127.0.0.1 -U socketlite -d socketlite \
+     -X -A -t -c "SELECT count(*) FROM person;"
+
+# 4. 读回来
+curl -s http://127.0.0.1:6003/api/person/list | python3 -m json.tool
+```
+
+想看这条链路能扛多少并发，见「六、实测数据」（压测用的是 wrk + 脚本，不是页面）。
+
+---
+
+## 四、架构图
 
 ### 分层总览
 
@@ -294,7 +399,7 @@ flowchart TB
 
 ---
 
-## 四、目录
+## 五、目录
 
 **核心代码 7,888 行**（不含 `third_party` 与 `bench`）。
 
@@ -354,7 +459,7 @@ socketlite/
 
 ---
 
-## 五、实测数据
+## 六、实测数据
 
 4 核 Intel Xeon Gold 6133 @2.5GHz / 7.9GB / GCC 13.3 / PostgreSQL 16.16，`--io=2 --workers=4`，wrk 固定 4 线程。
 
@@ -373,7 +478,7 @@ socketlite/
 
 ---
 
-## 六、Roadmap
+## 七、Roadmap
 
 - ✅ 主从 Reactor + actor 消息传递 + 背压
 - ✅ 协议插件层（echo / HTTP / WS）+ 运行中协议切换
@@ -388,7 +493,7 @@ socketlite/
 
 ---
 
-## 七、License
+## 八、License
 
 **Copyright © 2026 xyt-dc. All rights reserved.**
 
