@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>个人信息收集</title>
+<style>
+  :root{
+    --bg:#f5f8fc;
+    --card:#ffffff;
+    --line:#e6ebf3;
+    --fg:#1b2333;
+    --muted:#6c7788;
+    --accent:#3b6ee6;
+    --accent-soft:#e8efff;
+    --ok:#0f9d58;
+    --err:#e5484d;
+    --shadow:0 1px 2px rgba(16,24,40,.04), 0 14px 36px -14px rgba(16,24,40,.16);
+  }
+  *{box-sizing:border-box}
+
+  /* ── 背景：白底 + 三个缓慢漂浮的光斑，纯 CSS，不耗 JS ── */
+  .blobs{position:fixed; inset:0; z-index:0; overflow:hidden; pointer-events:none}
+  .blob{position:absolute; border-radius:50%; filter:blur(72px);
+        animation:float 20s ease-in-out infinite}
+  .blob.b1{width:440px; height:440px; left:-140px; top:-140px;
+    background:radial-gradient(circle,#c3d8ff,#eaf1ff 72%)}
+  .blob.b2{width:380px; height:380px; right:-120px; top:110px;
+    background:radial-gradient(circle,#d3e7ff,#eef6ff 72%);
+    animation-duration:24s; animation-delay:-7s}
+  .blob.b3{width:320px; height:320px; left:38%; bottom:-180px;
+    background:radial-gradient(circle,#e0e6ff,#f5f8ff 72%);
+    animation-duration:28s; animation-delay:-14s}
+  @keyframes float{
+    0%,100%{transform:translate3d(0,0,0) scale(1)}
+    50%{transform:translate3d(26px,-32px,0) scale(1.09)}
+  }
+
+  body{
+    margin:0; min-height:100vh; background:var(--bg); color:var(--fg);
+    font:16px/1.6 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    display:flex; justify-content:center; padding:44px 16px 72px;
+  }
+  main{position:relative; z-index:1; width:100%; max-width:760px}
+  header{margin-bottom:26px; animation:rise .6s cubic-bezier(.16,1,.3,1) both}
+  h1{
+    font-size:27px; margin:0 0 8px; letter-spacing:-.02em;
+    background:linear-gradient(94deg,#1b2333 18%,#3b6ee6 92%);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  .sub{color:var(--muted); font-size:14px; margin:0}
+  .card{
+    background:var(--card); border:1px solid var(--line); border-radius:16px;
+    padding:24px; box-shadow:var(--shadow);
+    animation:rise .62s cubic-bezier(.16,1,.3,1) both;
+  }
+  .card:nth-of-type(1){animation-delay:.05s}
+  .card:nth-of-type(2){animation-delay:.13s}
+  @keyframes rise{
+    from{opacity:0; transform:translateY(16px)}
+    to{opacity:1; transform:none}
+  }
+
+  .grid{display:grid; grid-template-columns:repeat(2,1fr); gap:18px}
+  .grid .wide{grid-column:1/-1}
+  @media (max-width:600px){ .grid{grid-template-columns:1fr} }
+
+  label{display:block; font-size:13px; font-weight:500; color:var(--muted); margin-bottom:8px}
+  input[type=text], input[type=number]{
+    width:100%; padding:11px 14px; border-radius:10px; font-size:15px; font-family:inherit;
+    background:#fbfcfe; color:var(--fg); border:1px solid var(--line); outline:none;
+    transition:border-color .18s, box-shadow .18s, background .18s;
+  }
+  input[type=text]:hover, input[type=number]:hover{border-color:#cfd9e8}
+  input[type=text]:focus, input[type=number]:focus{
+    border-color:var(--accent); background:#fff; box-shadow:0 0 0 4px var(--accent-soft);
+  }
+  input::placeholder{color:#a9b2c1}
+
+  /* 性别：分段控件 */
+  .seg{display:flex; gap:6px; padding:4px; border-radius:12px;
+       background:#f4f7fb; border:1px solid var(--line)}
+  .seg input{position:absolute; opacity:0; pointer-events:none; width:1px; height:1px}
+  .seg label{
+    flex:1; margin:0; text-align:center; padding:9px 0; border-radius:9px; cursor:pointer;
+    color:var(--muted); font-size:15px; font-weight:500; user-select:none;
+    transition:background .2s, color .2s, box-shadow .2s, transform .12s;
+  }
+  .seg label:hover{color:var(--fg)}
+  .seg label:active{transform:scale(.97)}
+  .seg input:checked + label{
+    background:#fff; color:var(--accent);
+    box-shadow:0 1px 3px rgba(16,24,40,.10), 0 0 0 1px rgba(59,110,230,.16);
+  }
+  .seg input:focus-visible + label{outline:2px solid var(--accent); outline-offset:1px}
+
+  .row{display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin-top:24px}
+
+  button{
+    position:relative; overflow:hidden; cursor:pointer; font-family:inherit;
+    padding:11px 26px; border:0; border-radius:10px; color:#fff;
+    font-size:15px; font-weight:600;
+    background:linear-gradient(135deg,#4b7bf0,#3b6ee6);
+    box-shadow:0 8px 18px -8px rgba(59,110,230,.7);
+    transition:transform .15s, box-shadow .22s, filter .22s;
+  }
+  button:hover:not(:disabled){
+    transform:translateY(-1px); filter:brightness(1.04);
+    box-shadow:0 12px 24px -8px rgba(59,110,230,.8);
+  }
+  button:active:not(:disabled){transform:translateY(0) scale(.985)}
+  button:disabled{opacity:.65; cursor:not-allowed; box-shadow:none}
+
+  /* 提交中的转圈 */
+  .spinner{
+    display:none; width:14px; height:14px; margin-right:8px; vertical-align:-2px;
+    border:2px solid rgba(255,255,255,.45); border-top-color:#fff; border-radius:50%;
+    animation:spin .7s linear infinite;
+  }
+  button.loading .spinner{display:inline-block}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  button.ghost{
+    background:#fff; color:var(--fg); font-weight:500; font-size:14px;
+    padding:8px 16px; border:1px solid var(--line); box-shadow:none;
+  }
+  button.ghost:hover:not(:disabled){
+    transform:none; background:#fafbfd; border-color:#cfd9e8; filter:none;
+    box-shadow:0 3px 10px -6px rgba(16,24,40,.28);
+  }
+
+  .msg{
+    font-size:14px; opacity:0; transform:translateY(-3px);
+    transition:opacity .25s, transform .25s;
+  }
+  .msg.show{opacity:1; transform:none}
+  .msg.ok{color:var(--ok)} .msg.err{color:var(--err)}
+
+  .sec-title{display:flex; align-items:center; gap:10px; font-size:16px; margin:0}
+  .badge{
+    padding:1px 10px; border-radius:999px; font-size:12.5px; font-weight:700;
+    font-variant-numeric:tabular-nums;
+    background:var(--accent-soft); color:var(--accent);
+  }
+
+  .table-wrap{overflow-x:auto}
+  table{width:100%; border-collapse:collapse; font-size:14px}
+  th,td{padding:11px 8px; text-align:left; border-bottom:1px solid var(--line); white-space:nowrap}
+  th{color:var(--muted); font-weight:600; font-size:11.5px;
+     letter-spacing:.06em; text-transform:uppercase}
+  tbody tr{animation:rowIn .34s ease both}
+  tbody tr:hover{background:#f8fafd}
+  tbody tr:last-child td{border-bottom:0}
+  @keyframes rowIn{
+    from{opacity:0; transform:translateY(6px)}
+    to{opacity:1; transform:none}
+  }
+
+  .hint{color:var(--muted); font-size:12.5px}
+
+  details{
+    margin-top:22px; padding:14px 18px; font-size:13px; color:var(--muted);
+    background:#fff; border:1px solid var(--line); border-radius:12px;
+    animation:rise .62s cubic-bezier(.16,1,.3,1) .2s both;
+  }
+  summary{cursor:pointer; font-weight:500; color:var(--fg)}
+  pre{
+    margin:12px 0 0; padding:14px; overflow:auto; font-size:12px; color:#42506b;
+    background:#f7f9fc; border:1px solid var(--line); border-radius:10px;
+  }
+  code{font-family:ui-monospace,Menlo,Consolas,monospace}
+
+  /* 系统开了「减少动效」就别动 */
+  @media (prefers-reduced-motion:reduce){
+    *{animation:none !important; transition:none !important}
+  }
+</style>
+</head>
+<body>
+<!-- 背景漂浮光斑：纯装饰，pointer-events:none 不影响交互 -->
+<div class="blobs" aria-hidden="true">
+  <span class="blob b1"></span>
+  <span class="blob b2"></span>
+  <span class="blob b3"></span>
+</div>
+
+<main>
+  <header>
+    <h1>个人信息收集</h1>
+    <p class="sub">填完点提交，数据由浏览器 POST 到后端并写入 PostgreSQL。</p>
+  </header>
+
+  <div class="card">
+    <form id="form" novalidate autocomplete="off">
+      <div class="grid">
+        <div>
+          <label for="name">姓名</label>
+          <input id="name" name="name" type="text" maxlength="64"
+                 placeholder="张三" required>
+        </div>
+        <div>
+          <label for="class_name">班级</label>
+          <input id="class_name" name="class_name" type="text" maxlength="64"
+                 placeholder="计科 2301" required>
+        </div>
+        <div>
+          <label for="age">年龄</label>
+          <input id="age" name="age" type="number" min="1" max="150"
+                 step="1" placeholder="20" required>
+        </div>
+        <div>
+          <label>性别</label>
+          <div class="seg">
+            <input id="g-m" name="gender" type="radio" value="male" checked>
+            <label for="g-m">男</label>
+            <input id="g-f" name="gender" type="radio" value="female">
+            <label for="g-f">女</label>
+            <input id="g-o" name="gender" type="radio" value="other">
+            <label for="g-o">其他</label>
+          </div>
+        </div>
+      </div>
+
+      <div class="row">
+        <button id="submit" type="submit">
+          <span class="spinner" aria-hidden="true"></span><span class="btn-text">提交</span>
+        </button>
+        <span id="msg" class="msg" role="status" aria-live="polite"></span>
+      </div>
+    </form>
+  </div>
+
+  <div class="card" style="margin-top:22px">
+    <div class="row" style="margin:0 0 12px">
+      <h2 class="sec-title">已收录 <span id="list-count" class="badge">–</span> 条</h2>
+      <button class="ghost" id="refresh" type="button">刷新</button>
+      <span class="hint">GET /api/person/list</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>id</th><th>姓名</th><th>班级</th><th>性别</th><th>年龄</th><th>创建时间</th></tr>
+        </thead>
+        <tbody id="tbody">
+          <tr><td colspan="6" class="hint">点“刷新”读取</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <details>
+    <summary>接口契约（前端当前按 form 编码发送）</summary>
+<pre>POST /api/person
+  Content-Type: application/x-www-form-urlencoded
+  name=张三&amp;class_name=计科+2301&amp;gender=male&amp;age=20
+  → 201 {"ok":true,"id":1}
+  → 400 {"ok":false,"error":"age must be 1-150"}
+
+GET  /api/person/list
+  → 200 {"ok":true,"items":[
+       {"id":1,"name":"张三","class_name":"计科 2301",
+        "gender":"male","age":20,"created_at":"2026-12-11T10:00:00Z"}]}
+</pre>
+  </details>
+</main>
+
+<script>
+/*
+ * 部署方式决定 API_BASE：
+ *   · 由你自己的服务端 / nginx 提供这个页面  → 同源，用相对路径 ''（推荐，零 CORS）
+ *   · 直接用 file:// 双击打开                → 退回本机端口，此时是跨域，
+ *                                            后端必须回 Access-Control-Allow-Origin
+ *                                            并处理 OPTIONS 预检
+ */
+const API_BASE = location.protocol === 'file:' ? 'http://127.0.0.1:6003' : '';
+
+/*
+ * 提交格式：'json' 或 'form'
+ *   'json'  → Content-Type: application/json  body 为 JSON 对象
+ *             （后端需要写一个小的 JSON 字段提取，扁平对象约 40 行）
+ *   'form'  → Content-Type: application/x-www-form-urlencoded  body 为 a=1&b=2
+ *             （后端理论上零解析成本：按 & 和 = 切，再做 percent-decode）
+ *   两种都是真实世界的标准做法。先跑通再考虑换。
+ */
+const SEND_MODE = 'form';
+
+const $ = (id) => document.getElementById(id);
+const form = $('form');
+const msgEl = $('msg');
+const btn = $('submit');
+const refreshBtn = $('refresh');
+
+const GENDER_LABEL = { male: '男', female: '女', other: '其他' };
+
+function setMsg(text, kind) {
+  msgEl.textContent = text;
+  msgEl.className = 'msg show' + (kind ? ' ' + kind : '');
+}
+
+/* 按钮进入/退出 loading 态：转圈 + 换文案 + 禁用，避免重复提交 */
+function setLoading(on) {
+  btn.disabled = on;
+  btn.classList.toggle('loading', on);
+  btn.querySelector('.btn-text').textContent = on ? '提交中' : '提交';
+  refreshBtn.disabled = on;
+}
+
+/* 从表单收集成后端要的 JSON 结构 */
+function collect() {
+  const fd = new FormData(form);
+  return {
+    name:       String(fd.get('name') || '').trim(),
+    class_name: String(fd.get('class_name') || '').trim(),
+    gender:     String(fd.get('gender') || ''),
+    age:        Number(fd.get('age')),
+  };
+}
+
+/* 前端校验只是提升体验，后端必须再校验一遍（前端可被绕过） */
+function validate(p) {
+  if (!p.name) return '请填写姓名';
+  if (!p.class_name) return '请填写班级';
+  if (!GENDER_LABEL[p.gender]) return '请选择性别';
+  if (!Number.isInteger(p.age) || p.age < 1 || p.age > 150) return '年龄需为 1–150 的整数';
+  return null;
+}
+
+async function onSubmit(e) {
+  e.preventDefault();
+  const payload = collect();
+  const bad = validate(payload);
+  if (bad) { setMsg(bad, 'err'); return; }
+
+  setLoading(true);
+  setMsg('正在写入数据库…', '');
+  const t0 = performance.now();
+
+  try {
+    let url = API_BASE + '/api/person';
+    let headers, body;
+
+    if (SEND_MODE === 'json') {
+      headers = { 'Content-Type': 'application/json' };  // 浏览器自动算 Content-Length（字节数）
+      body = JSON.stringify(payload);                    // 中文按 UTF-8 编码
+    } else {
+      // 表单编码：只有 ASCII 安全字符直接放，其余 percent-encode
+      const enc = (v) => encodeURIComponent(String(v));
+      headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
+      body = 'name=' + enc(payload.name)
+           + '&class_name=' + enc(payload.class_name)
+           + '&gender=' + enc(payload.gender)
+           + '&age=' + enc(payload.age);
+    }
+
+    const res = await fetch(url, { method: 'POST', headers, body });
+    const ms = Math.round(performance.now() - t0);
+    const text = await res.text();
+
+    let data = null;
+    try { data = JSON.parse(text); } catch { /* 后端可能返回纯文本错误页 */ }
+
+    if (!res.ok) {
+      const why = (data && data.error) || text.slice(0, 200) || ('HTTP ' + res.status);
+      setMsg('失败：' + why + '  (' + ms + 'ms)', 'err');
+      return;
+    }
+    setMsg('提交成功，id=' + (data && data.id != null ? data.id : '?') + '  (' + ms + 'ms)', 'ok');
+    form.reset();
+    $('g-m').checked = true;
+    loadList();
+  } catch (ex) {
+    setMsg('网络错误：' + ex.message + '（检查端口/是否被 nginx 挡住）', 'err');
+  } finally {
+    setLoading(false);
+  }
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+}
+
+/* 表格行插入后错落渐入：逐行加 animation-delay，最多累计 0.4s 避免太拖 */
+function animateRows(tbody) {
+  [...tbody.rows].forEach((tr, i) => {
+    tr.style.animationDelay = Math.min(i * 0.035, 0.4) + 's';
+  });
+}
+
+async function loadList() {
+  const tbody = $('tbody');
+  const countEl = $('list-count');
+  countEl.textContent = '…';
+  try {
+    const res = await fetch(API_BASE + '/api/person/list', { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    const items = Array.isArray(data.items) ? data.items : [];
+    countEl.textContent = items.length;
+
+    if (!items.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="hint">还没有数据</td></tr>';
+      return;
+    }
+    tbody.innerHTML = items.map(p => (
+      '<tr>' +
+      '<td><span class="hint">#' + esc(p.id) + '</span></td>' +
+      '<td><strong>' + esc(p.name) + '</strong></td>' +
+      '<td>' + esc(p.class_name) + '</td>' +
+      '<td>' + esc(GENDER_LABEL[p.gender] || p.gender) + '</td>' +
+      '<td>' + esc(p.age) + '</td>' +
+      '<td class="hint">' + esc(String(p.created_at ?? '').replace('T', ' ').replace('Z', '')) + '</td>' +
+      '</tr>'
+    )).join('');
+    animateRows(tbody);
+  } catch (ex) {
+    countEl.textContent = '–';
+    tbody.innerHTML = '<tr><td colspan="6" class="hint">读取失败：' + esc(ex.message) + '</td></tr>';
+  }
+}
+
+form.addEventListener('submit', onSubmit);
+refreshBtn.addEventListener('click', loadList);
+
+/* 首屏自动拉一次列表，不用手动点刷新 */
+loadList();
+</script>
+</body>
+</html>

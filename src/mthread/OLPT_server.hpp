@@ -73,6 +73,7 @@
 #include <thread>
 #include <unordered_map>
 #include <vector>
+#include <arpa/inet.h> //inet_ntop(大端转小端和小端转大端会用)
 
 #include <sched.h>
 #include <sys/eventfd.h>
@@ -191,11 +192,16 @@ public:
     //  连接生命周期（只会在本线程执行）
     // ------------------------------------------------------------------
     /** 接管一个刚从 accept 出来的 fd */
-    void adopt(int cfd){
+    void adopt(int cfd, std::string peer_ip, uint16_t peer_port){
         if (_running == false || cfd < 0){ ::close(cfd); return; }
 
         // fd 已经是 SOCK_NONBLOCK | SOCK_CLOEXEC（accept4 保证）
         auto conn = std::make_shared<Connection>(cfd);
+        if (conn)
+        {
+            conn->set_peer(std::move(peer_ip),peer_port);
+        }
+        
 
         // ★ 协议在「连接出生」这一刻从注册表取一份实例 —— 内核不知道它是谁
         if (_proto_template){
@@ -994,7 +1000,10 @@ private:
 
     void handle_accept(){
         for (;;){
-            const int cfd = ::accept4(_listen_fd, nullptr, nullptr,
+            struct sockaddr_storage ss;
+            socklen_t slen = sizeof(ss);
+            
+            const int cfd = ::accept4(_listen_fd, reinterpret_cast<sockaddr*>(&ss), &slen,
                                       SOCK_NONBLOCK | SOCK_CLOEXEC);
             if (cfd < 0){
                 if (errno == EAGAIN || errno == EWOULDBLOCK) break;   // 队列空了
@@ -1022,10 +1031,25 @@ private:
              *
              * 失败不致命：老内核 / 特殊 socket 域可能不支持，忽略即可。
              */
+            std::string peer_ip;
+            uint16_t peer_Port = 0;
+            char ip_buf[INET6_ADDRSTRLEN] = {0};
+            
+            if  (ss.ss_family == AF_INET){
+                const auto* addr4 = reinterpret_cast<const sockaddr_in*>(&ss);
+                ::inet_ntop(AF_INET,&addr4->sin_addr,ip_buf,sizeof(ip_buf));
+                peer_ip = ip_buf;
+                peer_Port = ::ntohs(addr4->sin_port);
+            }else if(ss.ss_family == AF_INET6){
+                const auto* addr6 = reinterpret_cast<const sockaddr_in6*>(&ss);
+                ::inet_ntop(AF_INET6,&addr6->sin6_addr,ip_buf,sizeof(ip_buf));
+                peer_ip = ip_buf;
+                peer_Port = ::ntohs(addr6->sin6_port);
+            }
             int one = 1;
             ::setsockopt(cfd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
 
-            dispatch(cfd);
+            dispatch(cfd,peer_ip,peer_Port);
         }
     }
 
@@ -1037,7 +1061,7 @@ private:
      *   轮询在这个维度上已经是足够好的策略，不需要也不应该变聪明。
      *   真正的负载均衡发生在 worker 侧（全局 ready 队列），见 mailbox.hpp。
      */
-    void dispatch(int cfd){
+    void dispatch(int cfd,std::string peer_ip,uint16_t peer_port){
         if (_io.empty()){ ::close(cfd); return; }
 
         IoReactor* io = _io[_next].get();
@@ -1045,7 +1069,7 @@ private:
 
         // run_in_loop 是唯一合法的跨线程入口：
         // adopt() 里会改 _conns / epoll，那些只允许在属主线程里动。
-        io->run_in_loop([io, cfd]{ io->adopt(cfd); });
+        io->run_in_loop([io, cfd,peer_ip,peer_port]{ io->adopt(cfd,std::move(peer_ip),peer_port); });
     }
 
     size_t _n_io;

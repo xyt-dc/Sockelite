@@ -39,6 +39,18 @@ public:
     Connection (const Connection&) = delete;
     Connection& operator = (const Connection&) = delete;
 
+
+    /** @brief
+     * 设置物理端真实端口号和主机IP地址
+     * @param std::string 包含ip地址和端口号信息
+     */
+    bool set_peer(std::string ip,uint16_t port){
+        if(ip.empty())return false;
+        _peer_ip = ip;
+        _peer_port = port;
+        return true;
+    }
+
     // 写缓冲区：send 遇 EAGAIN 时数据存这里，等 EPOLLOUT 再冲刷。
     // ★ 这是 TLS 的硬前置条件，不能跳过。
     // 阶段 2 后半段实现。
@@ -246,6 +258,10 @@ private:
                                // 一旦有人改成 system_clock，NTP 校时会集体误杀
     mutable std::mutex _wmtx;
     std::atomic<bool> _closed{false};   // 逻辑关闭标志：与 _fd 的生命周期解耦
+
+    uint16_t _peer_port;  //物理对端端口
+    std::string _peer_ip; //物理对端ip
+
 
     /** @brief 关闭一个连接，预留手动关闭接口，同时析构函数处在连接结束会自动调用该函数释放fd */
     void closed_fd() noexcept{

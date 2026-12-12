@@ -1,6 +1,10 @@
 #include "mthread/OLPT_server.hpp"
 #include "log/log.hpp"
 
+// ★ 业务层：个人信息表单接口（内含 http_parse 与 pg_conn）
+//   注意它只在 worker 线程被调用 —— tagged_message_callback 就是 worker 线程
+#include "biz/person_api.hpp"
+
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
@@ -71,7 +75,7 @@ void print_usage() {
 struct Options {
     int         port           = 6003;
     std::string timer_kind     = "scan";
-    int         idle_ms        = 30000;
+    int         idle_ms        = 0;
     int         io_threads     = 2;
     int         worker_threads = 0;      // 0 = auto
     int         mailbox_cap    = 4096;
@@ -274,15 +278,21 @@ inline std::string handle_http(const std::string& req, bool& close_after) {
               req.size());
 
     // HTTP/1.1 默认 keep-alive；显式 Connection: close 才断
+    // ★ 注意这里仍然用 header_has —— 它虽然有「扫 body」的缺陷，
+    //   但对 Connection 这个头来说误判概率极低（body 里很少出现该字样），
+    //   而且它是既有行为，先不动。新代码一律用 http::get_header。
     close_after = header_has(req, "connection: close");
 
-    if (method != "GET") {
-        close_after = true;
-        return make_response(405, "Method Not Allowed", "text/plain",
-                             "only GET is supported in this demo\n", false);
-    }
+    // ★ 方法白名单不再全局只许 GET：
+    //   每个路由自己判自己的方法，方法不对就回 405。
+    //   这样 POST /api/person 能进得来，而 GET /api/person 会被拒。
 
     if (path == "/" || path.empty()) {
+        if (method != "GET") {
+            close_after = true;
+            return make_response(405, "Method Not Allowed", "text/plain",
+                                 "GET only\n", false);
+        }
         const std::string html =
             "<!doctype html><meta charset=utf-8>"
             "<title>socketlite</title>"
@@ -295,8 +305,43 @@ inline std::string handle_http(const std::string& req, bool& close_after) {
     }
 
     if (path == "/api/x") {
+        if (method != "GET") {
+            close_after = true;
+            return make_response(405, "Method Not Allowed", "text/plain",
+                                 "GET only\n", false);
+        }
         return make_response(200, "OK", "application/json",
                              "{\"ok\":true,\"server\":\"socketlite\"}\n", !close_after);
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    //  个人信息表单业务（src/biz/person_api.hpp）
+    //  ★ 这里必须跑在 worker 线程 —— handle_http 由
+    //    tagged_message_callback 调用，而那个回调就在 worker 里执行。
+    //    所以下面的 PQexecParams 阻塞的是 worker，不会拖住 epoll。
+    // ═══════════════════════════════════════════════════════════════
+    if (path == "/api/person") {
+        if (method != "POST") {
+            close_after = true;
+            return make_response(405, "Method Not Allowed", "application/json",
+                                 "{\"ok\":false,\"error\":\"POST only\"}", false);
+        }
+        int status = 500;
+        const std::string body = biz::create_person(req, status);
+        return make_response(status, status == 201 ? "Created" : "Error",
+                             "application/json", body, !close_after);
+    }
+
+    if (path == "/api/person/list") {
+        if (method != "GET") {
+            close_after = true;
+            return make_response(405, "Method Not Allowed", "application/json",
+                                 "{\"ok\":false,\"error\":\"GET only\"}", false);
+        }
+        int status = 200;
+        const std::string body = biz::list_person(status);
+        return make_response(status, status == 200 ? "OK" : "Error",
+                             "application/json", body, !close_after);
     }
 
     return make_response(404, "Not Found", "text/plain", "404 not found\n", !close_after);

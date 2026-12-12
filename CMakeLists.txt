@@ -8,6 +8,15 @@ set(CMAKE_CXX_EXTENSIONS ON)
 
 find_package(Threads REQUIRED)
 
+# ★ PostgreSQL 客户端库（libpq）
+#   用 find_package(PostgreSQL) 而不是手写 find_library：
+#     CMake 自带 FindPostgreSQL.cmake，会自动跑 pg_config 拿路径，
+#     跨发行版（Ubuntu/Debian/CentOS）都能用，不用把 /usr/include/postgresql 写死。
+#   实测本机：PostgreSQL_INCLUDE_DIRS=/usr/include/postgresql
+#             PostgreSQL_LIBRARIES=/usr/lib/x86_64-linux-gnu/libpq.so
+#   头文件是 <libpq-fe.h>（不在 postgresql/ 子目录下，加了 -I 之后直接 include 文件名）
+find_package(PostgreSQL REQUIRED)
+
 add_executable(socketlite
     src/main.cpp
     src/server/tcp_server.cpp
@@ -38,9 +47,10 @@ target_include_directories(socketlite PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/lib
     ${SOCKETLITE_THIRD_PARTY}
+    ${PostgreSQL_INCLUDE_DIRS}
 )
 
-target_link_libraries(socketlite PRIVATE Threads::Threads)
+target_link_libraries(socketlite PRIVATE Threads::Threads ${PostgreSQL_LIBRARIES})
 
 target_include_directories(socketlite_old PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
