@@ -40,3 +40,14 @@ compile_commands.json
 # ---------------------------------------------------------------------------
 # 日志样本（运行时 -f 指定路径写出来的，不该入库）
 *.log
+# 本地凭据（绝不入库）
+tools/env.sh
+.env
+*.env
+!.env.example
+*.pem
+*.key
+
+# Python 缓存
+__pycache__/
+*.pyc
